@@ -1,0 +1,48 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python cache and build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environment and secret files
+.env
+.env.*
+
+# Generated and non-code files
+*.html
+*.htm
+*.pdf
+*.doc
+*.docx
+*.csv
+*.xlsx
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.svg
+*.webp
+*.mp3
+*.mp4
+*.zip
+*.tar.gz
+*.log
+*.tmp
+*.bak
+*.swp
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
