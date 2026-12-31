@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import Any
+from typing import Any, Callable
 
 from openai import APIStatusError
 
@@ -43,6 +43,15 @@ def _item_attr(item: Any, key: str, default: Any = None) -> Any:
     if isinstance(item, dict):
         return item.get(key, default)
     return getattr(item, key, default)
+
+
+def _emit_event(
+    on_event: Callable[[dict[str, Any]], None] | None,
+    event: dict[str, Any],
+) -> None:
+    """Invoke an optional event callback without letting UI hooks break the agent loop."""
+    if on_event is not None:
+        on_event(event)
 
 
 def _is_user_message(item: Any) -> bool:
@@ -247,6 +256,20 @@ class Agent:
             + sum(_estimate_tokens(item) for item in self.history)
         )
 
+    def get_context_stats(
+        self,
+        tool_schemas: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Return current token and compaction metrics for this agent."""
+        return {
+            "estimated_tokens": self.estimate_context_tokens(tool_schemas),
+            "context_window": self.config.context_window,
+            "compaction_threshold": self.config.compaction_threshold,
+            "auto_compact": self.config.auto_compact,
+            "compaction_count": self.compaction_count,
+            "history_items": len(self.history),
+        }
+
     def _record_usage(self, response: Any) -> None:
         usage = getattr(response, "usage", None)
         if usage is None:
@@ -291,6 +314,7 @@ class Agent:
         keep_recent: int | None = None,
         reason: str = "manual",
         tool_schemas: list[dict[str, Any]] | None = None,
+        on_event: Callable[[dict[str, Any]], None] | None = None,
     ) -> bool:
         """Compact older conversation history into a concise summary item."""
         if not self.history:
@@ -384,17 +408,34 @@ class Agent:
         self._last_usage_history_len = 0
         self.compaction_count += 1
 
+        after_tokens = self.estimate_context_tokens(schemas)
         if self.verbose:
-            after_tokens = self.estimate_context_tokens(schemas)
             print(
                 f"[compaction] compacted {before_items} -> {len(self.history)} items "
                 f"(~{before_tokens:,} -> ~{after_tokens:,} tokens).",
                 file=sys.stderr,
             )
 
+        _emit_event(
+            on_event,
+            {
+                "type": "compaction",
+                "reason": reason,
+                "before_items": before_items,
+                "after_items": len(self.history),
+                "before_tokens": before_tokens,
+                "after_tokens": after_tokens,
+                "compaction_count": self.compaction_count,
+            },
+        )
+
         return True
 
-    def _maybe_compact(self, tool_schemas: list[dict[str, Any]]) -> bool:
+    def _maybe_compact(
+        self,
+        tool_schemas: list[dict[str, Any]],
+        on_event: Callable[[dict[str, Any]], None] | None = None,
+    ) -> bool:
         """Trigger automatic compaction when estimated context approaches the limit."""
         if (
             not self.config.auto_compact
@@ -420,12 +461,14 @@ class Agent:
                 f"(threshold {trigger_tokens:,})"
             ),
             tool_schemas=tool_schemas,
+            on_event=on_event,
         )
 
     def _create_response(
         self,
         request_kwargs: dict[str, Any],
         tool_schemas: list[dict[str, Any]],
+        on_event: Callable[[dict[str, Any]], None] | None = None,
     ) -> Any:
         """Send a Responses API request, compacting and retrying if context overflows."""
         for attempt in range(3):
@@ -450,6 +493,7 @@ class Agent:
                     keep_recent=keep_recent,
                     reason=reason,
                     tool_schemas=tool_schemas,
+                    on_event=on_event,
                 )
                 if not compacted:
                     raise
@@ -457,13 +501,26 @@ class Agent:
 
         raise RuntimeError("Unreachable retry loop exit in _create_response.")
 
-    def run(self, user_input: str) -> str:
+    def run(
+        self,
+        user_input: str,
+        on_event: Callable[[dict[str, Any]], None] | None = None,
+    ) -> str:
         """Run the agentic loop for a user prompt until a final response is produced."""
-        self.history.append({"role": "user", "content": user_input})
+        user_item = {"role": "user", "content": user_input}
+        self.history.append(user_item)
         tool_schemas = self.tools.schemas()
 
         for step in range(1, self.config.max_steps + 1):
-            self._maybe_compact(tool_schemas)
+            _emit_event(
+                on_event,
+                {
+                    "type": "step",
+                    "step": step,
+                    "max_steps": self.config.max_steps,
+                },
+            )
+            self._maybe_compact(tool_schemas, on_event=on_event)
 
             request_kwargs: dict[str, Any] = {
                 "model": self.config.model,
@@ -475,9 +532,27 @@ class Agent:
             if self.config.temperature is not None:
                 request_kwargs["temperature"] = self.config.temperature
 
-            response = self._create_response(request_kwargs, tool_schemas)
+            try:
+                response = self._create_response(
+                    request_kwargs,
+                    tool_schemas,
+                    on_event=on_event,
+                )
+            except Exception:
+                if self.history and self.history[-1] is user_item:
+                    self.history.pop()
+                raise
+
             self.history.extend(response.output)
             self._record_usage(response)
+            _emit_event(
+                on_event,
+                {
+                    "type": "usage",
+                    "step": step,
+                    **self.get_context_stats(tool_schemas),
+                },
+            )
 
             tool_calls = [
                 item for item in response.output if item.type == "function_call"
@@ -491,10 +566,30 @@ class Agent:
                         f"[step {step}] calling {call.name}({call.arguments})",
                         file=sys.stderr,
                     )
+                _emit_event(
+                    on_event,
+                    {
+                        "type": "tool_call",
+                        "step": step,
+                        "call_id": call.call_id,
+                        "name": call.name,
+                        "arguments": call.arguments,
+                    },
+                )
                 result = self.tools.execute(call.name, call.arguments)
                 if self.verbose:
                     preview = result if len(result) <= 200 else result[:200] + "..."
                     print(f"[step {step}] result: {preview}", file=sys.stderr)
+                _emit_event(
+                    on_event,
+                    {
+                        "type": "tool_result",
+                        "step": step,
+                        "call_id": call.call_id,
+                        "name": call.name,
+                        "output": result,
+                    },
+                )
                 self.history.append(
                     {
                         "type": "function_call_output",

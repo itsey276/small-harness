@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Minimalist Agent</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebarBackdrop" class="sidebar-backdrop" hidden></div>
+
+    <aside id="sidebar" class="sidebar" aria-label="Conversations and Settings">
+      <div class="sidebar-header">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">M</span>
+          <div>
+            <h1>Minimalist Agent</h1>
+            <p class="brand-sub" id="endpointLabel">Responses API</p>
+          </div>
+        </div>
+        <button id="themeToggleBtn" class="icon-btn" type="button" title="Toggle light/dark theme" aria-label="Toggle theme">
+          <span id="themeIcon">☀</span>
+        </button>
+      </div>
+
+      <div class="sidebar-actions">
+        <button id="newChatBtn" class="btn btn-primary full-width" type="button">
+          + New Chat
+        </button>
+      </div>
+
+      <div class="sidebar-section sessions-section">
+        <div class="section-heading">Sessions</div>
+        <ul id="sessionList" class="session-list" aria-label="Chat sessions"></ul>
+      </div>
+
+      <details class="sidebar-section settings-section" open>
+        <summary class="section-heading clickable">Session Settings</summary>
+        <form id="settingsForm" class="settings-form">
+          <label class="field">
+            <span>Model</span>
+            <input id="modelInput" type="text" autocomplete="off" spellcheck="false" required>
+          </label>
+
+          <div class="field-row">
+            <label class="field">
+              <span>Max Steps</span>
+              <input id="maxStepsInput" type="number" min="1" max="100" required>
+            </label>
+            <label class="field checkbox-field">
+              <input id="autoCompactInput" type="checkbox">
+              <span>Auto-compact</span>
+            </label>
+          </div>
+
+          <div class="field">
+            <span>Extensions</span>
+            <div id="extensionsList" class="extensions-list"></div>
+          </div>
+
+          <details class="instructions-details">
+            <summary>System Instructions</summary>
+            <textarea id="instructionsInput" rows="4" spellcheck="true"></textarea>
+          </details>
+
+          <div class="settings-footer">
+            <button id="saveSettingsBtn" class="btn btn-secondary" type="submit">Apply</button>
+            <span id="settingsStatus" class="status-hint" role="status" aria-live="polite"></span>
+          </div>
+        </form>
+      </details>
+
+      <div class="sidebar-footer">
+        <div class="section-heading">Environment &amp; Tools</div>
+        <div id="envBadges" class="env-badges"></div>
+        <div id="activeToolsList" class="tool-pills"></div>
+      </div>
+    </aside>
+
+    <main class="chat-main">
+      <header class="chat-header">
+        <div class="chat-header-left">
+          <button id="sidebarToggleBtn" class="icon-btn mobile-only" type="button" title="Toggle sidebar" aria-label="Toggle sidebar">
+            ☰
+          </button>
+          <div class="chat-title-group">
+            <h2 id="chatTitle">New Chat</h2>
+            <span id="modelBadge" class="badge"></span>
+          </div>
+        </div>
+
+        <div class="chat-header-right">
+          <div class="context-meter" id="contextMeter" title="Estimated context window usage">
+            <div class="context-meter-labels">
+              <span id="contextText">~0 / 128k tokens</span>
+              <span id="compactionBadge" class="compaction-pill" hidden></span>
+            </div>
+            <div class="context-bar">
+              <div id="contextBarFill" class="context-bar-fill" style="width: 0%;"></div>
+            </div>
+          </div>
+
+          <div class="header-buttons">
+            <button id="compactBtn" class="btn btn-ghost btn-sm" type="button" title="Compact conversation context (/compact)">
+              Compact
+            </button>
+            <button id="resetBtn" class="btn btn-ghost btn-sm" type="button" title="Clear conversation history (/reset)">
+              Reset
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div id="apiKeyBanner" class="banner banner-warning" hidden>
+        <strong>API key not detected:</strong>
+        <span id="apiKeyBannerText"></span>
+      </div>
+
+      <section id="messagesContainer" class="messages-container" aria-live="polite">
+        <div id="emptyState" class="empty-state">
+          <div class="empty-icon" aria-hidden="true">⚡</div>
+          <h3>Minimalist Agent Harness</h3>
+          <p>Ask questions, inspect or edit workspace files, run shell commands, or search the web using registered tools.</p>
+          <div class="starter-prompts" id="starterPrompts">
+            <button type="button" class="starter-chip" data-prompt="List the files in this directory and summarize the project architecture.">
+              Summarize this workspace
+            </button>
+            <button type="button" class="starter-chip" data-prompt="Read tools.py and list all built-in tools and what they do.">
+              Inspect built-in tools
+            </button>
+            <button type="button" class="starter-chip" data-prompt="Run `git status` and tell me the current repository state.">
+              Check git status
+            </button>
+            <button type="button" class="starter-chip" data-prompt="Explain how automatic context compaction works in agent.py.">
+              Explain context compaction
+            </button>
+          </div>
+        </div>
+        <div id="messagesList" class="messages-list"></div>
+      </section>
+
+      <footer class="composer-area">
+        <form id="chatForm" class="composer-form">
+          <textarea
+            id="promptInput"
+            rows="1"
+            placeholder="Message Minimalist Agent… (Enter to send, Shift+Enter for newline, or /compact, /reset)"
+            aria-label="Message input"
+          ></textarea>
+          <button id="sendBtn" class="btn btn-primary send-btn" type="submit" aria-label="Send message">
+            <span id="sendBtnLabel">Send</span>
+          </button>
+        </form>
+        <div class="composer-meta">
+          <span id="runStatus" class="run-status"></span>
+          <span class="composer-hint">Commands: <code>/compact</code> · <code>/reset</code></span>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</body>
+</html>

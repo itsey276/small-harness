@@ -11,7 +11,9 @@ By default, it connects to `https://api.ai.it.ufl.edu/v1` using the `gpt-oss-120
 - `extensions.py` — Extended tools, Responses API tool schemas, and the extension catalog (includes `tavily_search` and `web_fetch`).
 - `agent.py` — Core agentic loop (`Agent`) managing multi-step tool calls and multi-turn conversation history.
 - `main.py` — CLI entry point for one-shot prompts and interactive sessions.
-- `requirements.txt` — Python dependencies (`openai`, `beautifulsoup4`).
+- `app.py` — Flask web server and REST/SSE API for the browser-based chat interface.
+- `templates/index.html`, `static/styles.css`, `static/app.js` — Minimalist web chat UI with live tool-call traces, session switching, settings, and context compaction controls.
+- `requirements.txt` — Python dependencies (`openai`, `beautifulsoup4`, `flask`).
 
 ## Setup
 
@@ -41,6 +43,21 @@ python main.py --model gpt-oss-120b --max-steps 15 -q "Inspect tools.py"
 python main.py --context-window 64000 --compact-threshold 0.75 "Summarize this repo"
 python main.py --no-auto-compact "Run without automatic compaction"
 ```
+
+### Web UI (Flask)
+
+```bash
+# Start the local chat interface on http://127.0.0.1:5000
+python app.py
+
+# Customize host, port, model, max steps, or extensions
+python app.py --host 0.0.0.0 --port 8080 --model gpt-oss-120b --extensions all
+
+# Or run via the Flask CLI
+flask --app app run
+```
+
+The web UI supports multiple chat sessions, live streaming of tool calls and outputs via Server-Sent Events (SSE), per-session model/extension/instruction settings, a live context-window usage meter, and manual/automatic context compaction (`/compact` and `/reset`).
 
 ### Python API
 
