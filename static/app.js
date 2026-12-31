@@ -121,134 +121,11 @@
     els.messagesContainer.scrollTop = els.messagesContainer.scrollHeight;
   }
 
-  function formatInlineMarkdown(escaped) {
-    const codeTokens = [];
-    let out = escaped.replace(/`([^`\n]+)`/g, (_, code) => {
-      const idx = codeTokens.length;
-      codeTokens.push(`<code class="inline-code">${code}</code>`);
-      return `\u0000CODE${idx}\u0000`;
-    });
-
-    out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => {
-      return `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
-    });
-    out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-    out = out.replace(/__([^_]+)__/g, "<strong>$1</strong>");
-    out = out.replace(/(^|[^\*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
-
-    out = out.replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => codeTokens[Number(idx)]);
-    return out;
-  }
-
   function renderMarkdown(text) {
-    if (!text) return "";
-    const normalized = String(text).replace(/\r\n/g, "\n");
-    const fencedBlocks = [];
-    const withPlaceholders = normalized.replace(
-      /```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g,
-      (_, lang, code) => {
-        const idx = fencedBlocks.length;
-        const cleanLang = escapeHtml(lang || "text");
-        const cleanCode = escapeHtml(code.replace(/\n$/, ""));
-        fencedBlocks.push(
-          `<div class="code-block-wrap">` +
-            `<div class="code-block-header">` +
-              `<span>${cleanLang}</span>` +
-              `<button type="button" class="copy-code-btn">Copy</button>` +
-            `</div>` +
-            `<pre><code>${cleanCode}</code></pre>` +
-          `</div>`
-        );
-        return `\n\u0000FENCE${idx}\u0000\n`;
-      }
-    );
-
-    const lines = withPlaceholders.split("\n");
-    const htmlParts = [];
-    let listType = null;
-    let paragraph = [];
-
-    function flushParagraph() {
-      if (paragraph.length) {
-        htmlParts.push(`<p>${paragraph.join("<br>")}</p>`);
-        paragraph = [];
-      }
+    if (typeof window.renderMarkdown === "function") {
+      return window.renderMarkdown(text);
     }
-
-    function closeList() {
-      if (listType) {
-        htmlParts.push(`</${listType}>`);
-        listType = null;
-      }
-    }
-
-    for (const rawLine of lines) {
-      const fenceMatch = rawLine.trim().match(/^\u0000FENCE(\d+)\u0000$/);
-      if (fenceMatch) {
-        flushParagraph();
-        closeList();
-        htmlParts.push(fencedBlocks[Number(fenceMatch[1])]);
-        continue;
-      }
-
-      if (!rawLine.trim()) {
-        flushParagraph();
-        closeList();
-        continue;
-      }
-
-      const headingMatch = rawLine.match(/^(#{1,4})\s+(.+)$/);
-      if (headingMatch) {
-        flushParagraph();
-        closeList();
-        const level = headingMatch[1].length;
-        htmlParts.push(
-          `<h${level}>${formatInlineMarkdown(escapeHtml(headingMatch[2]))}</h${level}>`
-        );
-        continue;
-      }
-
-      const quoteMatch = rawLine.match(/^>\s?(.*)$/);
-      if (quoteMatch) {
-        flushParagraph();
-        closeList();
-        htmlParts.push(
-          `<blockquote>${formatInlineMarkdown(escapeHtml(quoteMatch[1]))}</blockquote>`
-        );
-        continue;
-      }
-
-      const ulMatch = rawLine.match(/^\s*[-*]\s+(.+)$/);
-      if (ulMatch) {
-        flushParagraph();
-        if (listType !== "ul") {
-          closeList();
-          listType = "ul";
-          htmlParts.push("<ul>");
-        }
-        htmlParts.push(`<li>${formatInlineMarkdown(escapeHtml(ulMatch[1]))}</li>`);
-        continue;
-      }
-
-      const olMatch = rawLine.match(/^\s*\d+\.\s+(.+)$/);
-      if (olMatch) {
-        flushParagraph();
-        if (listType !== "ol") {
-          closeList();
-          listType = "ol";
-          htmlParts.push("<ol>");
-        }
-        htmlParts.push(`<li>${formatInlineMarkdown(escapeHtml(olMatch[1]))}</li>`);
-        continue;
-      }
-
-      closeList();
-      paragraph.push(formatInlineMarkdown(escapeHtml(rawLine)));
-    }
-
-    flushParagraph();
-    closeList();
-    return htmlParts.join("\n");
+    return text ? `<p>${escapeHtml(text).replace(/\n/g, "<br>")}</p>` : "";
   }
 
   async function apiJson(url, options = {}) {
@@ -874,13 +751,32 @@
     }
   });
 
+  async function copyTextToClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    if (!ok) {
+      throw new Error("Copy command failed");
+    }
+  }
+
   els.messagesList.addEventListener("click", async (e) => {
     const copyBtn = e.target.closest(".copy-code-btn");
     if (!copyBtn) return;
     const codeEl = copyBtn.closest(".code-block-wrap")?.querySelector("pre code");
     if (!codeEl) return;
     try {
-      await navigator.clipboard.writeText(codeEl.textContent || "");
+      await copyTextToClipboard(codeEl.textContent || "");
       copyBtn.textContent = "Copied";
       setTimeout(() => {
         copyBtn.textContent = "Copy";

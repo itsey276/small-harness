@@ -105,6 +105,21 @@ class FlaskChatAppTests(unittest.TestCase):
         self.assertIn("list_files", core_names)
         self.assertIn("edit_file", core_names)
 
+    def test_markdown_assets_served(self) -> None:
+        app = create_app()
+        client = app.test_client()
+
+        resp = client.get("/")
+        self.assertEqual(resp.status_code, 200)
+        html = resp.get_data(as_text=True)
+        self.assertIn("static/markdown.js", html)
+        self.assertIn("static/app.js", html)
+        self.assertLess(html.index("static/markdown.js"), html.index("static/app.js"))
+
+        with client.get("/static/markdown.js") as md_resp:
+            self.assertEqual(md_resp.status_code, 200)
+            self.assertIn("renderMarkdown", md_resp.get_data(as_text=True))
+
     def test_session_crud_and_settings_validation(self) -> None:
         app = create_app()
         client = app.test_client()
