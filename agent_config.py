@@ -6,10 +6,10 @@ import os
 from dataclasses import dataclass
 from openai import OpenAI
 
-DEFAULT_MODEL = "gpt-oss-120b"
+DEFAULT_MODEL = "nemotron-3-super-120b-a12b"
 DEFAULT_BASE_URL = "https://api.ai.it.ufl.edu/v1"
 DEFAULT_API_KEY_ENV = "UF_API_KEY"
-DEFAULT_CONTEXT_WINDOW = 128_000
+DEFAULT_CONTEXT_WINDOW = 262_000
 DEFAULT_COMPACTION_THRESHOLD = 0.8
 DEFAULT_COMPACTION_KEEP_RECENT = 2
 DEFAULT_INSTRUCTIONS = (

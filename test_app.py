@@ -100,6 +100,7 @@ class FlaskChatAppTests(unittest.TestCase):
         ext_names = {ext["name"] for ext in cfg["extensions"]}
         self.assertIn("tavily_search", ext_names)
         self.assertIn("web_fetch", ext_names)
+        self.assertIn("pdf_to_text", ext_names)
         core_names = {tool["name"] for tool in cfg["core_tools"]}
         self.assertIn("list_files", core_names)
         self.assertIn("edit_file", core_names)

@@ -8,12 +8,12 @@ By default, it connects to `https://api.ai.it.ufl.edu/v1` using the `gpt-oss-120
 
 - `agent_config.py` — LLM endpoint, default model (`gpt-oss-120b`), instructions, and client factory (`AgentConfig`).
 - `tools.py` — `Tool` and `ToolRegistry` classes plus built-in file and shell tools.
-- `extensions.py` — Extended tools, Responses API tool schemas, and the extension catalog (includes `tavily_search` and `web_fetch`).
+- `extensions.py` — Extended tools, Responses API tool schemas, and the extension catalog (includes `tavily_search`, `web_fetch`, and `pdf_to_text`).
 - `agent.py` — Core agentic loop (`Agent`) managing multi-step tool calls and multi-turn conversation history.
 - `main.py` — CLI entry point for one-shot prompts and interactive sessions.
 - `app.py` — Flask web server and REST/SSE API for the browser-based chat interface.
 - `templates/index.html`, `static/styles.css`, `static/app.js` — Minimalist web chat UI with live tool-call traces, session switching, settings, and context compaction controls.
-- `requirements.txt` — Python dependencies (`openai`, `beautifulsoup4`, `flask`).
+- `requirements.txt` — Python dependencies (`openai`, `beautifulsoup4`, `flask`, `PyPDF2`).
 
 ## Setup
 
@@ -84,6 +84,7 @@ print(agent.run("What is the latest news on HiPerGator?"))
 **Built-in extensions (`extensions.py`):**
 - `tavily_search` — Registers `web_search` using the Tavily Search API (`$TAVILY_API_KEY`).
 - `web_fetch` — Registers `fetch_url` to retrieve plain text (stripping HTML formatting) from a URL using BeautifulSoup.
+- `pdf_to_text` — Registers `pdf_to_txt` to convert PDF files into UTF-8 `.txt` files by extracting text with PyPDF2.
 
 ## Automatic Context Compaction
 

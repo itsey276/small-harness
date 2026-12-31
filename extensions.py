@@ -8,12 +8,18 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 try:
     from bs4 import BeautifulSoup
 except ImportError:  # pragma: no cover - handled cleanly at runtime
     BeautifulSoup = None
+
+try:
+    import PyPDF2
+except ImportError:  # pragma: no cover - handled cleanly at runtime
+    PyPDF2 = None
 
 from tools import Tool, ToolRegistry
 
@@ -119,6 +125,58 @@ FETCH_URL_SCHEMA: dict[str, Any] = {
             },
         },
         "required": ["url"],
+        "additionalProperties": False,
+    },
+}
+
+PDF_TO_TXT_SCHEMA: dict[str, Any] = {
+    "type": "function",
+    "name": "pdf_to_txt",
+    "description": (
+        "Extract text from a PDF file using PyPDF2 and write the extracted text "
+        "to a UTF-8 .txt file."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "pdf_path": {
+                "type": "string",
+                "description": "Path to the input PDF file to convert.",
+            },
+            "output_path": {
+                "type": "string",
+                "description": (
+                    "Optional path for the output .txt file. Defaults to the same "
+                    "location and base name as pdf_path with a .txt extension."
+                ),
+            },
+            "start_page": {
+                "type": "integer",
+                "description": "Optional 1-based first page to extract (inclusive).",
+            },
+            "end_page": {
+                "type": "integer",
+                "description": "Optional 1-based last page to extract (inclusive).",
+            },
+            "include_page_headers": {
+                "type": "boolean",
+                "description": (
+                    "Include '--- Page N ---' headers before each extracted page "
+                    "(default false)."
+                ),
+            },
+            "password": {
+                "type": "string",
+                "description": "Optional password to decrypt a password-protected PDF.",
+            },
+            "overwrite": {
+                "type": "boolean",
+                "description": (
+                    "Overwrite output_path if it already exists (default true)."
+                ),
+            },
+        },
+        "required": ["pdf_path"],
         "additionalProperties": False,
     },
 }
@@ -358,6 +416,196 @@ def _make_web_fetch_extension() -> Extension:
     )
 
 
+def _parse_positive_int(value: Any, field_name: str) -> tuple[int | None, str | None]:
+    if value is None:
+        return None, None
+    if isinstance(value, bool) or isinstance(value, float):
+        return None, f"Error: '{field_name}' must be a positive integer."
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return None, f"Error: '{field_name}' must be a positive integer."
+    if parsed < 1:
+        return None, f"Error: '{field_name}' must be a positive integer."
+    return parsed, None
+
+
+def pdf_to_txt(
+    pdf_path: str,
+    output_path: str | None = None,
+    start_page: int | None = None,
+    end_page: int | None = None,
+    include_page_headers: bool = False,
+    password: str | None = None,
+    overwrite: bool = True,
+) -> str:
+    """Convert a PDF file into a UTF-8 .txt file by extracting text with PyPDF2."""
+    if PyPDF2 is None:
+        return (
+            "Error: PyPDF2 is not installed. "
+            "Install it with 'pip install PyPDF2' to enable pdf_to_txt."
+        )
+
+    if not pdf_path or not str(pdf_path).strip():
+        return "Error: 'pdf_path' must not be empty."
+
+    source = Path(str(pdf_path).strip())
+    if not source.exists():
+        return f"Error: file '{source}' does not exist."
+    if not source.is_file():
+        return f"Error: '{source}' is not a file."
+
+    if output_path is None or not str(output_path).strip():
+        if source.suffix.lower() == ".txt":
+            target = source.parent / f"{source.name}.txt"
+        else:
+            target = source.with_suffix(".txt")
+    else:
+        target = Path(str(output_path).strip())
+
+    if target.exists() and target.is_dir():
+        return f"Error: output path '{target}' is a directory."
+
+    try:
+        if target.resolve() == source.resolve():
+            return "Error: 'output_path' must be different from 'pdf_path'."
+    except OSError:
+        pass
+
+    if target.exists() and not overwrite:
+        return (
+            f"Error: output file '{target}' already exists and overwrite is false."
+        )
+
+    parsed_start, err = _parse_positive_int(start_page, "start_page")
+    if err:
+        return err
+    parsed_end, err = _parse_positive_int(end_page, "end_page")
+    if err:
+        return err
+
+    if parsed_start is not None and parsed_end is not None and parsed_end < parsed_start:
+        return (
+            f"Error: 'end_page' ({parsed_end}) cannot be less than "
+            f"'start_page' ({parsed_start})."
+        )
+
+    pypdf_error = getattr(getattr(PyPDF2, "errors", None), "PyPdfError", Exception)
+    has_extracted_text = False
+
+    try:
+        with source.open("rb") as pdf_file:
+            reader = PyPDF2.PdfReader(pdf_file)
+
+            if reader.is_encrypted:
+                try:
+                    decrypt_status = reader.decrypt(password or "")
+                except NotImplementedError as exc:
+                    return (
+                        f"Error: cannot decrypt '{source}': unsupported encryption "
+                        f"({exc})."
+                    )
+                if not decrypt_status:
+                    if password:
+                        return f"Error: incorrect password for encrypted PDF '{source}'."
+                    return (
+                        f"Error: PDF '{source}' is encrypted. "
+                        "Provide the 'password' parameter to decrypt it."
+                    )
+
+            total_pages = len(reader.pages)
+            if total_pages == 0:
+                if parsed_start is not None or parsed_end is not None:
+                    return f"Error: PDF '{source}' has 0 pages."
+                extracted_text = ""
+                first_page = 0
+                last_page = 0
+                extracted_count = 0
+            else:
+                first_page = parsed_start or 1
+                last_page = parsed_end or total_pages
+
+                if first_page > total_pages:
+                    return (
+                        f"Error: 'start_page' ({first_page}) exceeds total page "
+                        f"count ({total_pages})."
+                    )
+                if last_page > total_pages:
+                    return (
+                        f"Error: 'end_page' ({last_page}) exceeds total page "
+                        f"count ({total_pages})."
+                    )
+
+                chunks: list[str] = []
+                for page_num in range(first_page, last_page + 1):
+                    raw_page_text = reader.pages[page_num - 1].extract_text() or ""
+                    page_text = raw_page_text.strip()
+                    if page_text:
+                        has_extracted_text = True
+                    if include_page_headers:
+                        if page_text:
+                            chunks.append(f"--- Page {page_num} ---\n{page_text}")
+                        else:
+                            chunks.append(f"--- Page {page_num} ---")
+                    elif page_text:
+                        chunks.append(page_text)
+
+                extracted_text = "\n\n".join(chunks)
+                if extracted_text:
+                    extracted_text += "\n"
+                extracted_count = last_page - first_page + 1
+    except pypdf_error as exc:
+        return f"Error: failed to read PDF '{source}': {exc}"
+    except OSError as exc:
+        return f"Error: failed to read PDF '{source}': {exc}"
+    except Exception as exc:
+        return (
+            f"Error: unexpected failure while reading PDF '{source}': "
+            f"{type(exc).__name__}: {exc}"
+        )
+
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(extracted_text, encoding="utf-8")
+    except OSError as exc:
+        return f"Error: failed to write output file '{target}': {exc}"
+
+    if extracted_count == 0:
+        page_summary = "0 pages"
+    elif first_page == last_page:
+        page_summary = f"page {first_page} (1 of {total_pages} pages)"
+    else:
+        page_summary = (
+            f"pages {first_page}-{last_page} "
+            f"({extracted_count} of {total_pages} pages)"
+        )
+
+    lines = [
+        f"Converted '{source}' to '{target}'.",
+        f"Extracted {page_summary}, {len(extracted_text)} characters.",
+    ]
+    if not has_extracted_text:
+        lines.append(
+            "Note: no extractable text was found "
+            "(the PDF may be empty or contain only scanned images)."
+        )
+    return "\n".join(lines)
+
+
+def _make_pdf_to_text_extension() -> Extension:
+    tool = Tool(
+        name=PDF_TO_TXT_SCHEMA["name"],
+        description=PDF_TO_TXT_SCHEMA["description"],
+        parameters=PDF_TO_TXT_SCHEMA["parameters"],
+        handler=pdf_to_txt,
+    )
+    return Extension(
+        name="pdf_to_text",
+        description="Convert PDF files to plain text (.txt) files using PyPDF2.",
+        tools=[tool],
+    )
+
+
 EXTENSIONS: dict[str, Extension] = {}
 
 
@@ -403,3 +651,4 @@ def load_extensions(
 # Register built-in extensions.
 register_extension(_make_tavily_extension())
 register_extension(_make_web_fetch_extension())
+register_extension(_make_pdf_to_text_extension())
