@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from openai import OpenAI
 
 DEFAULT_MODEL = "nemotron-3-super-120b-a12b"
-DEFAULT_BASE_URL = "https://api.ai.it.ufl.edu/v1"
+DEFAULT_BASE_URL = os.getenv("AGENT_BASE_URL", "https://api.ai.it.ufl.edu/v1")
 DEFAULT_API_KEY_ENV = "UF_API_KEY"
 DEFAULT_CONTEXT_WINDOW = 262_000
 DEFAULT_COMPACTION_THRESHOLD = 0.8
@@ -28,7 +28,7 @@ class AgentConfig:
     api_key_env: str = DEFAULT_API_KEY_ENV
     api_key: str | None = None
     instructions: str = DEFAULT_INSTRUCTIONS
-    max_steps: int = 10
+    max_steps: int = 20
     temperature: float | None = None
     context_window: int = DEFAULT_CONTEXT_WINDOW
     auto_compact: bool = True

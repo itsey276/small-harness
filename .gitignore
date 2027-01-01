@@ -41,6 +41,7 @@ dist/
 *.tmp
 *.bak
 *.swp
+instructions_pi_harness_setup.md
 
 # OS and editor files
 .DS_Store
